@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080303">
+<title>Ultron</title>
+<style>
+:root{--bg:#080303;--red:#ff2b2b;--deep:#6b0f0f;--tx:#f1dcdc;--mut:#8f6a6a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI",Roboto,system-ui,sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) 18px env(safe-area-inset-bottom)}
+h1{font-size:15px;font-weight:600;letter-spacing:.35em;color:var(--red);margin:18px 0 0}
+#stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:0}
+#orb{width:56vw;max-width:240px;aspect-ratio:1;border-radius:50%;cursor:pointer;
+background:radial-gradient(circle at 38% 34%,#ff8a7a 0,var(--red) 22%,var(--deep) 62%,#1a0404 100%);
+box-shadow:0 0 40px 6px rgba(255,43,43,.35),inset 0 0 40px rgba(0,0,0,.6);transition:box-shadow .3s,filter .3s,opacity .3s;opacity:.45}
+body.listening #orb{opacity:1;animation:breathe 2.4s ease-in-out infinite}
+body.awake #orb{opacity:1;box-shadow:0 0 70px 18px rgba(255,80,60,.6),inset 0 0 40px rgba(0,0,0,.4);animation:breathe 1s ease-in-out infinite}
+body.thinking #orb{opacity:1;animation:spin 1.1s linear infinite;filter:hue-rotate(-12deg) saturate(1.3)}
+body.speaking #orb{opacity:1;animation:talk .38s ease-in-out infinite alternate}
+@keyframes breathe{50%{transform:scale(1.05)}}
+@keyframes talk{from{transform:scale(.97)}to{transform:scale(1.09)}}
+@keyframes spin{to{transform:rotate(360deg) scale(1.03)}}
+@media(prefers-reduced-motion:reduce){#orb{animation:none!important}}
+#status{margin-top:26px;font-size:14px;color:var(--mut);min-height:20px;text-align:center}
+#log{width:100%;max-width:520px;margin-top:14px;max-height:22vh;overflow:auto;font-size:15px;line-height:1.5}
+#log p{margin:0 0 8px}
+#log .u{color:var(--mut)}
+#log .a{color:var(--tx)}
+#log .e{color:#ff7a7a}
+#bar{width:100%;max-width:520px;padding-bottom:10px}
+#go{width:100%;padding:15px;font-size:16px;font-weight:600;border:1px solid var(--red);background:transparent;color:var(--red);border-radius:10px}
+#go.on{background:var(--red);color:#1a0404}
+details{margin-top:12px;font-size:14px;color:var(--mut)}
+summary{padding:8px 0}
+label{display:block;margin:10px 0 4px}
+input[type=text],input[type=password]{width:100%;padding:11px;border-radius:8px;border:1px solid #3a1616;background:#140808;color:var(--tx);font-size:15px}
+.row{display:flex;align-items:center;gap:10px;margin-top:12px}
+.row label{margin:0}
+button.s{margin-top:12px;padding:10px 16px;border-radius:8px;border:1px solid #3a1616;background:#1a0a0a;color:var(--tx);font-size:14px}
+a{color:var(--red)}
+</style>
+</head>
+<body>
+<h1>ULTRON</h1>
+<div id="stage">
+  <div id="orb" role="button" aria-label="Talk to Ultron"></div>
+  <div id="status">Tap Start, then say "Ultron"</div>
+  <div id="log" aria-live="polite"></div>
+</div>
+<div id="bar">
+  <button id="go">Start listening</button>
+  <details>
+    <summary>Settings</summary>
+    <label for="key">OpenRouter API key (starts with sk-or-)</label>
+    <input id="key" type="password" autocomplete="off" placeholder="sk-or-...">
+    <label for="model">Model</label>
+    <input id="model" type="text" autocomplete="off">
+    <label for="who">Your name (optional)</label>
+    <input id="who" type="text" autocomplete="off">
+    <div class="row"><input id="wake" type="checkbox" checked><label for="wake">Need the wake word "Ultron"</label></div>
+    <button class="s" id="save">Save</button> <span id="saved" style="color:#7CFC9A;margin-left:8px"></span>
+    <p>Key stays in this phone's browser only. Model "openrouter/free" automatically picks a working free model. Free limit is about 50 requests per day.</p>
+  </details>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const store={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const cfg={
+  key:store.get('u_key',''),
+  model:(m=>(!m||m.indexOf('llama-3.3')>-1)?'openrouter/free':m)(store.get('u_model','')),
+  who:store.get('u_who',''),
+  wake:store.get('u_wake','1')==='1'
+};
+$('#key').value=cfg.key;$('#model').value=cfg.model;$('#who').value=cfg.who;$('#wake').checked=cfg.wake;
+$('#save').onclick=()=>{
+  cfg.key=$('#key').value.trim();cfg.model=$('#model').value.trim();cfg.who=$('#who').value.trim();cfg.wake=$('#wake').checked;
+  store.set('u_key',cfg.key);store.set('u_model',cfg.model);store.set('u_who',cfg.who);store.set('u_wake',cfg.wake?'1':'0');
+  $('#saved').textContent='Saved ✓';setTimeout(()=>{$('#saved').textContent=''},3000);
+  status(cfg.wake?'Saved. Say "Ultron".':'Saved. I answer everything I hear.');
+};
+
+let rec=null,want=false,busy=false,speaking=false,awaiting=false,awaitTimer=null,wakeLock=null;
+let history=[];
+
+function setMode(m){document.body.className=m}
+function status(t){$('#status').textContent=t}
+function logLine(cls,t){const p=document.createElement('p');p.className=cls;p.textContent=t;const l=$('#log');l.appendChild(p);l.scrollTop=l.scrollHeight}
+
+function sysPrompt(){
+  return 'You are Ultron, a sharp, calm, slightly menacing but loyal voice assistant on a phone. '+
+  (cfg.who?'The user is '+cfg.who+'. ':'')+
+  'Your replies are spoken aloud, so keep them under 3 short sentences, plain speech, no markdown, no lists, no emojis. '+
+  'Be direct and honest. If the user speaks Tamil, reply in Tamil.';
+}
+
+/* ---------- speech out ---------- */
+let voice=null;
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();
+  voice=vs.find(v=>/en[-_]IN/i.test(v.lang)&&/male/i.test(v.name)&&!/female/i.test(v.name))
+    ||vs.find(v=>/en[-_](GB|IN|US)/i.test(v.lang)&&/male/i.test(v.name)&&!/female/i.test(v.name))
+    ||vs.find(v=>/^en/i.test(v.lang))||null;
+}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+
+function say(text,after){
+  const clean=text.replace(/[*_#`>~]/g,'').replace(/\s+/g,' ').trim();
+  if(!clean||!('speechSynthesis' in window)){after&&after();return}
+  speaking=true;stopRec();setMode('speaking');
+  speechSynthesis.cancel();
+  const parts=clean.match(/[^.!?।]+[.!?।]*/g)||[clean];
+  let i=0;
+  const next=()=>{
+    if(i>=parts.length){speaking=false;after&&after();resume();return}
+    const u=new SpeechSynthesisUtterance(parts[i++].trim());
+    if(voice)u.voice=voice;
+    u.lang=voice?voice.lang:'en-IN';u.pitch=.55;u.rate=.95;
+    u.onend=next;u.onerror=next;
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+
+/* ---------- speech in ---------- */
+function stopRec(){if(rec){try{rec.onend=null;rec.stop()}catch(e){}rec=null}}
+function startRec(){
+  if(!want||speaking||busy||rec)return;
+  if(!SR){status('This browser has no speech recognition. Use Chrome.');return}
+  rec=new SR();rec.continuous=true;rec.interimResults=false;rec.lang='en-IN';
+  rec.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      if(e.results[i].isFinal)handle(e.results[i][0].transcript.trim());
+    }
+  };
+  rec.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;setGo(false);status('Microphone blocked. Allow it in Chrome site settings.')}
+  };
+  rec.onend=()=>{rec=null;if(want&&!speaking&&!busy)setTimeout(startRec,250)};
+  try{rec.start();if(!awaiting)setMode('listening')}catch(e){rec=null}
+}
+function resume(){if(want){setMode(awaiting?'awake':'listening');status(awaiting?'Listening...':(cfg.wake?'Say "Ultron"':'Listening...'));setTimeout(startRec,200)}}
+
+const WAKE=/\b(ultron|altron|oltron|ultran|ultra on|alteron)\b/i;
+function handle(text){
+  if(!text||busy||speaking)return;
+  if(awaiting){awaiting=false;clearTimeout(awaitTimer);ask(text);return}
+  if(!cfg.wake){ask(text);return}
+  const m=text.match(WAKE);
+  if(!m)return;
+  const cmd=text.slice(m.index+m[0].length).replace(/^[\s,.!?]+/,'');
+  if(cmd.length>1){ask(cmd);return}
+  awaiting=true;setMode('awake');
+  awaitTimer=setTimeout(()=>{awaiting=false;resume()},9000);
+  say('Yes?');
+}
+
+/* ---------- brain ---------- */
+function local(q){
+  const l=q.toLowerCase();
+  if(/\bwhat('?s| is) the time\b|\btime now\b|\bwhat time\b/.test(l))return 'It is '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'.';
+  if(/\b(today'?s date|what('?s| is) the date|what day)\b/.test(l))return 'Today is '+new Date().toLocaleDateString([], {weekday:'long',day:'numeric',month:'long',year:'numeric'})+'.';
+  return null;
+}
+async function ask(q){
+  logLine('u',q);
+  const quick=local(q);
+  if(quick){logLine('a',quick);say(quick);return}
+  if(!cfg.key){const m='Add your OpenRouter key in settings first.';logLine('e',m);say(m);return}
+  busy=true;stopRec();setMode('thinking');status('Thinking...');
+  try{
+    const r=await fetch('https://openrouter.ai/api/v1/chat/completions',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.key},
+      body:JSON.stringify({model:cfg.model,max_tokens:300,messages:[{role:'system',content:sysPrompt()},...history.slice(-10),{role:'user',content:q}]})
+    });
+    const j=await r.json();
+    if(!r.ok)throw new Error((j.error&&j.error.message)||('HTTP '+r.status));
+    const a=(j.choices&&j.choices[0]&&j.choices[0].message.content||'').trim();
+    if(!a)throw new Error('Empty reply from model');
+    history.push({role:'user',content:q},{role:'assistant',content:a});
+    busy=false;logLine('a',a);say(a);
+  }catch(err){
+    busy=false;logLine('e','Error: '+err.message);
+    say('I hit an error. Check the settings.');
+  }
+}
+
+/* ---------- start / stop ---------- */
+function setGo(on){$('#go').textContent=on?'Stop listening':'Start listening';$('#go').classList.toggle('on',on)}
+async function keepAwake(){try{if('wakeLock' in navigator)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)keepAwake()});
+
+async function begin(){
+  try{const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())}catch(e){status('Microphone permission needed.');return}
+  want=true;setGo(true);keepAwake();
+  if('speechSynthesis' in window){speechSynthesis.speak(new SpeechSynthesisUtterance(''))}
+  status(cfg.wake?'Say "Ultron"':'Listening...');startRec();
+}
+function end(){
+  want=false;awaiting=false;clearTimeout(awaitTimer);stopRec();speechSynthesis.cancel();
+  try{wakeLock&&wakeLock.release()}catch(e){}
+  setGo(false);setMode('');status('Stopped. Tap Start.');
+}
+$('#go').onclick=()=>want?end():begin();
+$('#orb').onclick=()=>{
+  if(!want){begin();return}
+  if(speaking){speechSynthesis.cancel();return}
+  awaiting=true;setMode('awake');status('Listening...');clearTimeout(awaitTimer);
+  awaitTimer=setTimeout(()=>{awaiting=false;resume()},9000);
+};
+if(!SR)status('Speech recognition needs Chrome on Android.');
+</script>
+</body>
+</html>
